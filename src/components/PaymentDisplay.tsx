@@ -2,14 +2,11 @@ import { UniversalPayment } from '../types';
 import {
   CheckCircle2,
   XCircle,
-  Clock,
-  Hash,
-  Phone,
-  Calendar,
   AlertCircle,
   Copy,
   Check,
   ChevronRight,
+  ArrowLeft,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -17,7 +14,7 @@ interface PaymentDisplayProps {
   searchedDigits: string;
   results: UniversalPayment[];
   selectedPayment: UniversalPayment | null;
-  onSelectPayment: (payment: UniversalPayment) => void;
+  onSelectPayment: (payment: UniversalPayment | null) => void;
   onClearSearch: () => void;
 }
 
@@ -40,234 +37,246 @@ export function PaymentDisplay({
     setTimeout(() => setCopiedTxn(false), 2000);
   };
 
-  const getProviderBadge = (provider: string) => {
+  const getProviderTextColor = (provider: string) => {
     switch (provider) {
       case 'bKash':
-        return 'bg-pink-100 text-pink-700 border-pink-200';
+        return 'text-pink-700';
       case 'Nagad':
-        return 'bg-orange-100 text-orange-800 border-orange-200';
+        return 'text-orange-700';
       case 'Rocket':
-        return 'bg-purple-100 text-purple-800 border-purple-200';
+        return 'text-purple-700';
       case 'Upay':
-        return 'bg-blue-100 text-blue-800 border-blue-200';
+        return 'text-blue-700';
+      case 'QR Payment':
+        return 'text-teal-700';
       default:
-        return 'bg-zinc-100 text-zinc-800 border-zinc-200';
+        return 'text-slate-800';
     }
   };
 
-  // Case 1: NOT FOUND (No matches)
+  // Case 1: NOT FOUND
   if (results.length === 0) {
     return (
-      <div className="w-full max-w-md mx-auto bg-white rounded-2xl border-2 border-red-200 shadow-md p-6 text-center space-y-3 animate-in zoom-in-95 duration-150">
-        <div className="w-14 h-14 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto">
-          <XCircle className="w-8 h-8" />
-        </div>
-        <div>
+      <div className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden transition-all duration-150">
+        <div className="bg-red-50/80 border-b border-red-100 px-6 py-5 text-center">
+          <div className="w-12 h-12 bg-white text-red-600 border border-red-100 rounded-full flex items-center justify-center mx-auto mb-3 shadow-2xs">
+            <XCircle className="w-6 h-6" />
+          </div>
           <h3 className="text-lg font-bold text-red-700 tracking-tight">
-            ✕ PAYMENT NOT RECEIVED
+            পেমেন্ট পাওয়া যায়নি
           </h3>
-          <p className="text-xs text-zinc-500 mt-1">পেমেন্ট পাওয়া যায়নি</p>
+          <p className="text-xs text-red-600/80 mt-0.5 font-medium">
+            Payment Not Received
+          </p>
         </div>
 
-        <div className="p-3 bg-red-50/70 border border-red-200 rounded-xl text-xs text-zinc-700 font-mono">
-          অনুসন্ধানকৃত লাস্ট ৩ ডিজিট: <span className="font-extrabold text-red-700 text-sm">{searchedDigits}</span>
+        <div className="p-6 text-center space-y-4">
+          <div className="py-3 px-4 bg-slate-50 rounded-xl border border-slate-200/70 flex items-center justify-between text-sm">
+            <span className="text-slate-600">অনুসন্ধানকৃত শেষ ৩ ডিজিট</span>
+            <span className="font-mono tabular-nums font-bold text-slate-900 text-base">
+              {searchedDigits}
+            </span>
+          </div>
+
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto">
+            এই নম্বরের শেষ ৩ ডিজিট দিয়ে কোনো পেমেন্ট রেকর্ড পাওয়া যায়নি। প্রেরকের সঠিক নম্বর মিলিয়ে দেখুন অথবা কিছুক্ষণ অপেক্ষা করে পুনরায় যাচাই করুন।
+          </p>
+
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              নতুন অনুসন্ধান করুন
+            </button>
+          </div>
         </div>
-
-        <p className="text-xs text-zinc-500">
-          এই নম্বরের লাস্ট ৩ ডিজিট দিয়ে কোনো পেমেন্ট রেকর্ড পাওয়া যায়নি। অনুগ্রহ করে সঠিক নম্বর যাচাই করুন।
-        </p>
-
-        <button
-          type="button"
-          onClick={onClearSearch}
-          className="text-xs font-semibold text-zinc-600 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 px-4 py-2 rounded-xl transition cursor-pointer"
-        >
-          নতুন অনুসন্ধান করুন
-        </button>
       </div>
     );
   }
 
-  // Case 2: MULTIPLE PAYMENTS FOUND (and user hasn't singled one out)
+  // Case 2: MULTIPLE PAYMENTS FOUND
   if (results.length > 1 && !selectedPayment) {
     return (
-      <div className="w-full max-w-md mx-auto bg-white rounded-2xl border-2 border-amber-300 shadow-md overflow-hidden animate-in zoom-in-95 duration-150">
-        <div className="bg-amber-50 px-5 py-4 border-b border-amber-200 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <AlertCircle className="w-5 h-5 text-amber-600" />
+      <div className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden transition-all duration-150">
+        <div className="bg-amber-50/80 px-6 py-4 border-b border-amber-200/70 flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <h3 className="text-sm font-bold text-amber-900">
-                Multiple Payments Found
+              <h3 className="text-base font-bold text-slate-900">
+                একাধিক পেমেন্ট পাওয়া গেছে
               </h3>
-              <p className="text-[11px] text-amber-700">
-                লাস্ট ৩ ডিজিট &apos;{searchedDigits}&apos; দিয়ে {results.length}টি পেমেন্ট পাওয়া গেছে
+              <p className="text-xs text-slate-600 mt-0.5">
+                শেষ ৩ ডিজিট <span className="font-mono tabular-nums font-semibold text-slate-900">{searchedDigits}</span> · মোট <span className="font-mono tabular-nums font-semibold text-slate-900">{results.length}</span>টি রেকর্ড
               </p>
             </div>
           </div>
-          <span className="text-xs font-bold bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full">
-            {results.length}টি রেকর্ড
-          </span>
         </div>
 
-        <div className="p-4 bg-amber-50/30 text-xs text-zinc-600 border-b border-amber-100">
-          নিচের তালিকা থেকে আপনার নির্দিষ্ট পেমেন্টটি বেছে নিন (সর্বশেষগুলো উপরে প্রদর্শিত):
+        <div className="px-6 py-3 bg-slate-50/70 text-xs text-slate-600 border-b border-slate-100">
+          নিচের তালিকা থেকে নির্দিষ্ট পেমেন্টটি নির্বাচন করুন (সর্বশেষ পেমেন্ট উপরে রয়েছে):
         </div>
 
-        <div className="divide-y divide-zinc-200 max-h-72 overflow-y-auto">
+        <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
           {results.map((item, idx) => (
             <button
               key={`${item.id || item.transactionId}-${idx}`}
               type="button"
               onClick={() => onSelectPayment(item)}
-              className="w-full text-left p-4 hover:bg-amber-50/60 transition flex items-center justify-between group cursor-pointer"
+              className="w-full min-h-[68px] text-left px-6 py-4 hover:bg-slate-50 transition-colors flex items-center justify-between gap-4 group cursor-pointer"
             >
-              <div className="space-y-1">
-                <div className="flex items-center space-x-2">
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded border ${getProviderBadge(
-                      item.provider
-                    )}`}
-                  >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 text-sm">
+                  <span className={`font-bold ${getProviderTextColor(item.provider)}`}>
                     {item.provider}
                   </span>
-                  <span className="text-sm font-extrabold text-emerald-700">
-                    ৳{item.amount.toFixed(2)}
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums font-bold text-emerald-700">
+                    ৳{item.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                   </span>
                 </div>
-                <div className="text-xs text-zinc-600 font-mono">
+                <div className="text-xs text-slate-600 font-mono tabular-nums truncate">
                   {item.phoneNumber} · TrxID: {item.transactionId}
                 </div>
-                <div className="text-[11px] text-zinc-400">
-                  {item.date} at {item.time}
+                <div className="text-xs text-slate-400 font-mono tabular-nums">
+                  {item.date} · {item.time}
                 </div>
               </div>
-              <ChevronRight className="w-5 h-5 text-zinc-400 group-hover:text-amber-700 group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
           ))}
+        </div>
+
+        <div className="px-6 py-3.5 bg-slate-50/80 border-t border-slate-100 flex justify-end">
+          <button
+            type="button"
+            onClick={onClearSearch}
+            className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            নতুন অনুসন্ধান
+          </button>
         </div>
       </div>
     );
   }
 
-  // Case 3: SINGLE MATCH (or one chosen from multiple) -> ✓ PAYMENT RECEIVED
+  // Case 3: VERIFIED PAYMENT RECEIPT
   const payment = selectedPayment || results[0];
 
   return (
-    <div className="w-full max-w-md mx-auto bg-white rounded-2xl border-2 border-emerald-400 shadow-xl overflow-hidden animate-in zoom-in-95 duration-150">
-      {/* Header Banner */}
-      <div className="bg-emerald-600 text-white px-5 py-4 text-center space-y-1">
-        <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/20 mb-1">
+    <div className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden transition-all duration-150">
+      {/* Status Header */}
+      <div className="bg-emerald-600 text-white px-6 py-5 flex items-center gap-3.5">
+        <div className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center shrink-0">
           <CheckCircle2 className="w-6 h-6 text-white" />
         </div>
-        <h3 className="text-lg font-extrabold tracking-wide">
-          ✓ PAYMENT RECEIVED
-        </h3>
-        <p className="text-xs text-emerald-100 font-medium">
-          পেমেন্ট সফলভাবে গ্রহণ ও যাচাই করা হয়েছে
-        </p>
+        <div className="min-w-0">
+          <h3 className="text-base sm:text-lg font-bold tracking-tight">
+            পেমেন্ট সফলভাবে গ্রহণ করা হয়েছে
+          </h3>
+          <p className="text-xs text-emerald-100 mt-0.5">
+            Payment Verified · তাৎক্ষণিক যাচাইকৃত রিসিপ্ট
+          </p>
+        </div>
       </div>
 
       {/* Amount Hero */}
-      <div className="p-5 text-center bg-emerald-50/60 border-b border-emerald-100 space-y-1">
-        <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
-          প্রাপ্ত টাকা / Received Amount
-        </span>
-        <div className="text-3xl font-black text-emerald-800 tracking-tight">
+      <div className="px-6 py-6 text-center bg-slate-50/60 border-b border-slate-100">
+        <p className="text-xs font-medium text-slate-500">
+          প্রাপ্ত পরিমাণ (Received Amount)
+        </p>
+        <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-slate-900 tracking-tight mt-1">
           ৳{payment.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
         </div>
-        <div className="inline-block mt-1">
-          <span
-            className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${getProviderBadge(
-              payment.provider
-            )}`}
-          >
-            {payment.provider} Payment
+        <div className="flex items-center justify-center gap-2 mt-2 text-xs text-slate-500">
+          <span className={`font-bold ${getProviderTextColor(payment.provider)}`}>
+            {payment.provider}
           </span>
+          <span aria-hidden="true">·</span>
+          <span className="font-mono tabular-nums">TrxID: {payment.transactionId}</span>
         </div>
       </div>
 
-      {/* Receipt Details Grid */}
-      <div className="p-5 space-y-3.5 text-xs text-zinc-700">
-        {/* Phone Number */}
-        <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-          <span className="flex items-center space-x-1.5 text-zinc-500">
-            <Phone className="w-3.5 h-3.5" />
-            <span>প্রেরকের নম্বর (Sender Number):</span>
+      {/* Structured Receipt Details */}
+      <div className="px-6 py-2 divide-y divide-slate-100 text-sm">
+        <div className="py-3 flex items-center justify-between gap-4">
+          <span className="text-slate-500">পেমেন্ট মেথড</span>
+          <span className={`font-bold ${getProviderTextColor(payment.provider)}`}>
+            {payment.provider}
           </span>
-          <span className="font-mono font-bold text-zinc-900 text-sm">
+        </div>
+
+        <div className="py-3 flex items-center justify-between gap-4">
+          <span className="text-slate-500">প্রেরকের নম্বর</span>
+          <span className="font-mono tabular-nums font-semibold text-slate-900">
             {payment.phoneNumber}
           </span>
         </div>
 
-        {/* Last 3 Digits */}
-        <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-          <span className="flex items-center space-x-1.5 text-zinc-500">
-            <Hash className="w-3.5 h-3.5" />
-            <span>লাস্ট ৩ ডিজিট (Last 3 Digits):</span>
-          </span>
-          <span className="font-mono font-extrabold text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded text-xs">
+        <div className="py-3 flex items-center justify-between gap-4">
+          <span className="text-slate-500">লাস্ট ৩ ডিজিট</span>
+          <span className="font-mono tabular-nums font-bold text-emerald-700">
             {payment.last3Digits}
           </span>
         </div>
 
-        {/* Transaction ID */}
-        <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-          <span className="flex items-center space-x-1.5 text-zinc-500">
-            <Hash className="w-3.5 h-3.5" />
-            <span>ট্রানজেকশন আইডি (TrxID):</span>
-          </span>
-          <div className="flex items-center space-x-1.5 font-mono font-bold text-zinc-900">
+        <div className="py-2.5 flex items-center justify-between gap-4">
+          <span className="text-slate-500">ট্রানজেকশন আইডি</span>
+          <div className="flex items-center gap-1.5 font-mono tabular-nums font-semibold text-slate-900">
             <span>{payment.transactionId}</span>
             <button
               type="button"
               onClick={() => handleCopy(payment.transactionId)}
-              className="text-zinc-400 hover:text-zinc-700 p-1 rounded"
-              title="Copy TrxID"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              title="TrxID কপি করুন"
+              aria-label="TrxID কপি করুন"
             >
               {copiedTxn ? (
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <Check className="w-4 h-4 text-emerald-600" />
               ) : (
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-4 h-4" />
               )}
             </button>
           </div>
         </div>
 
-        {/* Date & Time */}
-        <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-          <span className="flex items-center space-x-1.5 text-zinc-500">
-            <Calendar className="w-3.5 h-3.5" />
-            <span>তারিখ ও সময় (Date &amp; Time):</span>
-          </span>
-          <span className="font-medium text-zinc-800">
+        <div className="py-3 flex items-center justify-between gap-4">
+          <span className="text-slate-500">তারিখ ও সময়</span>
+          <span className="font-mono tabular-nums text-slate-800 text-xs sm:text-sm">
             {payment.date} · {payment.time}
           </span>
         </div>
 
-        {/* Reference if available */}
         {payment.reference && (
-          <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-            <span className="text-zinc-500">রেফারেন্স (Ref):</span>
-            <span className="font-mono text-zinc-800">{payment.reference}</span>
+          <div className="py-3 flex items-center justify-between gap-4">
+            <span className="text-slate-500">রেফারেন্স</span>
+            <span className="font-mono tabular-nums text-slate-800">
+              {payment.reference}
+            </span>
           </div>
         )}
       </div>
 
-      {/* Back / Clear Action */}
-      <div className="p-4 bg-zinc-50 border-t border-zinc-200 flex items-center justify-between">
-        {results.length > 1 && selectedPayment && (
+      {/* Footer Actions */}
+      <div className="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-3">
+        {results.length > 1 && selectedPayment ? (
           <button
             type="button"
-            onClick={() => onSelectPayment(null as any)}
-            className="text-xs text-amber-700 hover:underline font-semibold cursor-pointer"
+            onClick={() => onSelectPayment(null)}
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 cursor-pointer whitespace-nowrap"
           >
-            ← অন্যান্য ফলাফল দেখুন
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>সব ফলাফল ({results.length})</span>
           </button>
+        ) : (
+          <span className="text-xs text-slate-400">যাচাই সম্পন্ন</span>
         )}
+
         <button
           type="button"
           onClick={onClearSearch}
-          className="ml-auto text-xs font-semibold text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-300 hover:bg-zinc-100 px-3.5 py-1.5 rounded-lg transition cursor-pointer"
+          className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           নতুন অনুসন্ধান
         </button>

@@ -44,6 +44,8 @@ export function PaymentsTable({ payments, onVerifyLast3 }: PaymentsTableProps) {
         return 'bg-purple-50 text-purple-700 border-purple-200';
       case 'Upay':
         return 'bg-blue-50 text-blue-700 border-blue-200';
+      case 'QR Payment':
+        return 'bg-teal-50 text-teal-700 border-teal-200';
       default:
         return 'bg-zinc-100 text-zinc-700 border-zinc-200';
     }
@@ -66,7 +68,7 @@ export function PaymentsTable({ payments, onVerifyLast3 }: PaymentsTableProps) {
           {/* Provider Filter */}
           <div className="flex items-center space-x-1 bg-white border border-zinc-300 rounded-lg p-1 text-xs">
             <Filter className="w-3.5 h-3.5 text-zinc-400 ml-1" />
-            {['ALL', 'bKash', 'Nagad', 'Rocket', 'Upay'].map((prov) => (
+            {['ALL', 'bKash', 'Nagad', 'Rocket', 'Upay', 'QR Payment'].map((prov) => (
               <button
                 key={prov}
                 type="button"

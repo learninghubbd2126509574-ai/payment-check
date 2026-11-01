@@ -6,6 +6,19 @@ import { Provider } from '../types';
 export function detectProvider(sms: string): Provider {
   const text = sms.trim();
 
+  // 0. QR Payment / TallyPay QR check (prioritized before provider checks so QR payments show as QR Payment)
+  if (
+    !/Payment\s+Reversed/i.test(text) &&
+    !/through\s+NPSB/i.test(text) &&
+    (/via\s+TallyPay\s+QR/i.test(text) ||
+      (/received\s+from/i.test(text) && /QR\s*payment/i.test(text)) ||
+      (/received\s+from/i.test(text) && /TallyPay/i.test(text)) ||
+      (/received\s+from/i.test(text) && /Bangla\s*QR/i.test(text)) ||
+      (/Helpline\s*16726/i.test(text) && /Txn\s*ID/i.test(text)))
+  ) {
+    return 'QR Payment';
+  }
+
   // 1. Explicit mention check
   if (/bKash/i.test(text) || /bKa\.sh/i.test(text)) {
     return 'bKash';

@@ -107,6 +107,49 @@ export function extractRocketPhone(sms: string): ParsedPhone | null {
 }
 
 /**
+ * Finds phone number from QR Payment / TallyPay format:
+ * e.g. "from 018***8617 via TallyPay QR payment" or "from 01812348617" or "***8617"
+ * Extracts exact displayed phone string (018***8617) and last 3 digits ("617").
+ */
+export function extractQrPhone(sms: string): ParsedPhone | null {
+  // 1. Match "from 018***8617", "from 018XXX8617", "from ***8617", or "from 01812345678"
+  const fromMaskedMatch = sms.match(/from\s+((?:\d{2,5}[\*Xx]{2,}\d{3,6})|(?:[\*Xx]{2,}\d{3,6})|(?:\d{11,12}))/i);
+  if (fromMaskedMatch && fromMaskedMatch[1]) {
+    const rawPhone = fromMaskedMatch[1].trim();
+    const trailingDigits = rawPhone.match(/(\d{3,})$/);
+    const last3 = trailingDigits ? trailingDigits[1].slice(-3) : extractLast3Digits(rawPhone);
+    return {
+      phoneNumber: rawPhone,
+      last3Digits: last3,
+    };
+  }
+
+  // 2. Match standalone masked BD mobile pattern like 018***8617 or 018XXX8617 anywhere in text
+  const standaloneMasked = sms.match(/\b(01[3-9][\*Xx]{2,}\d{3,6})\b/);
+  if (standaloneMasked && standaloneMasked[1]) {
+    const rawPhone = standaloneMasked[1].trim();
+    const trailingDigits = rawPhone.match(/(\d{3,})$/);
+    const last3 = trailingDigits ? trailingDigits[1].slice(-3) : extractLast3Digits(rawPhone);
+    return {
+      phoneNumber: rawPhone,
+      last3Digits: last3,
+    };
+  }
+
+  // 3. Fallback to standard 11-digit BD number
+  const fullMatch = sms.match(/\b(01[3-9]\d{8})\b/);
+  if (fullMatch && fullMatch[1]) {
+    const phoneNumber = fullMatch[1];
+    return {
+      phoneNumber,
+      last3Digits: extractLast3Digits(phoneNumber),
+    };
+  }
+
+  return null;
+}
+
+/**
  * Generic phone extractor
  */
 export function extractGenericPhone(sms: string): ParsedPhone | null {

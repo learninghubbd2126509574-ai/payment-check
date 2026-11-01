@@ -1,4 +1,4 @@
-import { Delete, Check, X } from 'lucide-react';
+import { Delete, Check } from 'lucide-react';
 
 interface KeypadProps {
   onDigit: (digit: string) => void;
@@ -8,64 +8,65 @@ interface KeypadProps {
   disabled?: boolean;
 }
 
-export function Keypad({ onDigit, onDelete, onClear, onSubmit, disabled = false }: KeypadProps) {
+export function Keypad({
+  onDigit,
+  onDelete,
+  onClear,
+  onSubmit,
+  disabled = false,
+}: KeypadProps) {
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
-    <div className="w-full max-w-xs mx-auto bg-white/90 backdrop-blur-md p-4 rounded-2xl border border-zinc-200/80 shadow-lg select-none">
-      <div className="grid grid-cols-3 gap-2.5">
-        {/* Digits 1 to 9 */}
+    <div className="w-full bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs select-none">
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
         {digits.map((digit) => (
           <button
             key={digit}
             type="button"
             disabled={disabled}
             onClick={() => onDigit(digit)}
-            className="h-14 rounded-xl text-xl font-bold text-zinc-800 bg-zinc-50 hover:bg-zinc-100 active:bg-zinc-200 border border-zinc-200/90 shadow-2xs hover:shadow-xs transition-all duration-100 flex items-center justify-center active:scale-95 disabled:opacity-50 cursor-pointer"
+            className="h-14 min-h-[48px] rounded-xl font-mono tabular-nums text-xl font-semibold text-slate-900 bg-slate-50/90 hover:bg-slate-100 active:bg-slate-200/80 border border-slate-200/80 transition-all duration-150 flex items-center justify-center active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 cursor-pointer"
           >
             {digit}
           </button>
         ))}
 
-        {/* Bottom row: Cross (Backspace/Clear), 0, Sign (Check) */}
-        {/* Cross / Clear Button */}
+        {/* Backspace / Clear */}
         <button
           type="button"
           disabled={disabled}
           onClick={onDelete}
           onDoubleClick={onClear}
-          title="মুছুন / Backspace (ডাবল ক্লিক করলে ক্লিয়ার)"
-          className="h-14 rounded-xl text-zinc-700 bg-red-50 hover:bg-red-100 active:bg-red-200 border border-red-200 shadow-2xs hover:shadow-xs transition-all duration-100 flex items-center justify-center active:scale-95 disabled:opacity-50 cursor-pointer group"
+          aria-label="একটি সংখ্যা মুছুন"
+          title="মুছুন (ডাবল ক্লিক করলে সব মুছবে)"
+          className="h-14 min-h-[48px] rounded-xl text-slate-600 hover:text-red-600 bg-slate-100/70 hover:bg-red-50 active:bg-red-100/80 border border-slate-200/80 hover:border-red-200 transition-all duration-150 flex items-center justify-center gap-1.5 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 cursor-pointer whitespace-nowrap"
         >
-          <X className="w-6 h-6 text-red-600 group-hover:scale-110 transition-transform" />
+          <Delete className="w-5 h-5" />
+          <span className="text-xs font-semibold">মুছুন</span>
         </button>
 
-        {/* 0 Button */}
+        {/* Digit 0 */}
         <button
           type="button"
           disabled={disabled}
           onClick={() => onDigit('0')}
-          className="h-14 rounded-xl text-xl font-bold text-zinc-800 bg-zinc-50 hover:bg-zinc-100 active:bg-zinc-200 border border-zinc-200/90 shadow-2xs hover:shadow-xs transition-all duration-100 flex items-center justify-center active:scale-95 disabled:opacity-50 cursor-pointer"
+          className="h-14 min-h-[48px] rounded-xl font-mono tabular-nums text-xl font-semibold text-slate-900 bg-slate-50/90 hover:bg-slate-100 active:bg-slate-200/80 border border-slate-200/80 transition-all duration-150 flex items-center justify-center active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 cursor-pointer"
         >
           0
         </button>
 
-        {/* Sign / Check Button */}
+        {/* Confirm / Verify */}
         <button
           type="button"
           disabled={disabled}
           onClick={onSubmit}
-          title="যাচাই করুন / Confirm"
-          className="h-14 rounded-xl text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 border border-emerald-600 shadow-2xs hover:shadow-xs transition-all duration-100 flex items-center justify-center active:scale-95 disabled:opacity-50 cursor-pointer group"
+          aria-label="পেমেন্ট যাচাই করুন"
+          className="h-14 min-h-[48px] rounded-xl text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 border border-emerald-600 shadow-xs transition-all duration-150 flex items-center justify-center gap-1.5 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-50 cursor-pointer whitespace-nowrap"
         >
-          <Check className="w-6 h-6 text-white group-hover:scale-110 transition-transform stroke-[2.5]" />
+          <Check className="w-5 h-5 stroke-[2.5]" />
+          <span className="text-xs font-semibold">যাচাই</span>
         </button>
-      </div>
-
-      <div className="flex items-center justify-between mt-3 px-1 text-[11px] text-zinc-400">
-        <span>✕ মুছুন</span>
-        <span>• কিপ্যাড •</span>
-        <span>✓ যাচাই</span>
       </div>
     </div>
   );

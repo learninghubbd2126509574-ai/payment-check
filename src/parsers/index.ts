@@ -3,6 +3,7 @@ import { parseBkash } from './bkashParser';
 import { parseNagad } from './nagadParser';
 import { parseRocket } from './rocketParser';
 import { parseUpay } from './upayParser';
+import { parseQrPayment } from './qrPaymentParser';
 import { RawParsedData, UniversalPayment, UnknownSmsLog, ParseResult } from '../types';
 
 export { detectProvider } from './providerDetector';
@@ -10,8 +11,9 @@ export { parseBkash } from './bkashParser';
 export { parseNagad } from './nagadParser';
 export { parseRocket } from './rocketParser';
 export { parseUpay } from './upayParser';
+export { parseQrPayment } from './qrPaymentParser';
 export { extractPaymentAmount, extractFee, extractBalance } from './amountParser';
-export { extractLast3Digits, extractBkashPhone, extractNagadPhone, extractRocketPhone } from './phoneParser';
+export { extractLast3Digits, extractBkashPhone, extractNagadPhone, extractRocketPhone, extractQrPhone } from './phoneParser';
 export { extractTransactionId, extractReference } from './transactionParser';
 export { extractDateTime } from './dateTimeParser';
 
@@ -104,7 +106,7 @@ export function parseMfsSms(rawSms: string): ParseResult {
       parseStatus: 'unknown',
       rawSms: trimmed,
       receivedAt: new Date().toISOString(),
-      detectedHint: 'Could not match known signatures for bKash, Nagad, Rocket, or Upay',
+      detectedHint: 'Could not match known signatures for bKash, Nagad, Rocket, Upay, or QR Payment',
     };
 
     steps.push({
@@ -136,6 +138,9 @@ export function parseMfsSms(rawSms: string): ParseResult {
       break;
     case 'Upay':
       parsedRaw = parseUpay(trimmed);
+      break;
+    case 'QR Payment':
+      parsedRaw = parseQrPayment(trimmed);
       break;
   }
 

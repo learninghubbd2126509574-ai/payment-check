@@ -1,10 +1,11 @@
-export type Provider = 'bKash' | 'Nagad' | 'Rocket' | 'Upay' | 'Unknown';
+export type Provider = 'bKash' | 'Nagad' | 'Rocket' | 'Upay' | 'QR Payment' | 'Unknown';
 
 export type PaymentType =
   | 'received'
   | 'cash_in'
   | 'money_received'
   | 'cash_in_received'
+  | 'qr_payment'
   | 'unknown';
 
 export interface RawParsedData {

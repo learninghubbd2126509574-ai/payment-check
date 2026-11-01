@@ -73,6 +73,21 @@ Balance: 2957.58
     expectedAmount: 500.0,
   },
   {
+    id: 'sample-tallypay-qr',
+    title: 'TallyPay QR Payment (018***8617)',
+    sms: `Tk 100.00 received from 018***8617 via TallyPay QR payment.
+
+A/c balance: Tk 108.12
+
+Txn ID: 992SIRNNJ
+
+01 Nov 2026 12:17 AM
+
+Helpline 16726`,
+    expectedLast3: '617',
+    expectedAmount: 100.0,
+  },
+  {
     id: 'sample-multi-2',
     title: 'Multi-Match Test: Nagad (Tk 499, ends 123)',
     sms: `Money Received.

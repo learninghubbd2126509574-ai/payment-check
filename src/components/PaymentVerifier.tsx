@@ -40,6 +40,8 @@ export function PaymentVerifier({ onSelectPayment }: PaymentVerifierProps) {
         return 'bg-purple-100 text-purple-700 border-purple-200';
       case 'Upay':
         return 'bg-blue-100 text-blue-700 border-blue-200';
+      case 'QR Payment':
+        return 'bg-teal-100 text-teal-800 border-teal-200';
       default:
         return 'bg-zinc-100 text-zinc-700 border-zinc-200';
     }

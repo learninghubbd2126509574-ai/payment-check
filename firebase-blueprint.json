@@ -8,7 +8,7 @@
       "properties": {
         "id": { "type": "string" },
         "transactionId": { "type": "string" },
-        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Upay"] },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Upay", "QR Payment"] },
         "amount": { "type": "number" },
         "phoneNumber": { "type": "string" },
         "last3Digits": { "type": "string" },
