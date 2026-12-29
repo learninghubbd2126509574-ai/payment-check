@@ -1,5 +1,21 @@
-import { UniversalPayment, DuplicateAttemptLog, UnknownSmsLog, ParseResult } from '../types';
+import {
+  UniversalPayment,
+  DuplicateAttemptLog,
+  UnknownSmsLog,
+  ParseResult,
+  AppSettings,
+  TeamLeader,
+  SubmittedNumberRecord,
+  MemberAccount,
+  MemberRole,
+} from '../types';
 import { parseMfsSms } from '../parsers';
+import {
+  normalizeLoginPhone,
+  generateSalt,
+  hashPassword,
+  verifyPassword,
+} from '../utils/crypto';
 import {
   subscribeToFirestorePayments,
   savePaymentToFirestore,
@@ -7,15 +23,62 @@ import {
   clearAllFirestorePayments,
   db,
   saveRawSmsToFirestore,
+  subscribeToMemberAccounts,
+  saveMemberAccountToFirestore,
+  deleteMemberAccountFromFirestore,
+  subscribeToAppSettings,
+  saveAppSettingsToFirestore,
+  subscribeToTeamLeaders,
+  saveTeamLeaderToFirestore,
+  deleteTeamLeaderFromFirestore,
+  subscribeToSubmittedNumbers,
+  saveSubmittedNumberToFirestore,
+  deleteSubmittedNumberFromFirestore,
+  clearAllSubmittedNumbersFromFirestore,
 } from './firebase';
-import { collection, onSnapshot, doc, setDoc } from 'firebase/firestore';
+import { collection, onSnapshot, setDoc, query, limit } from 'firebase/firestore';
 
 const STORAGE_KEYS = {
   PAYMENTS: 'mfs_parsed_payments',
   DUPLICATES: 'mfs_duplicate_logs',
   RAW_LOGS: 'mfs_raw_sms_logs',
   INITIALIZED: 'mfs_seeded_v3',
+  SETTINGS: 'mfs_app_settings',
+  TEAM_LEADERS: 'mfs_team_leaders',
+  SUBMITTED_NUMBERS: 'mfs_submitted_numbers',
 };
+
+const DEFAULT_SETTINGS: AppSettings = {
+  numberSubmissionEnabled: true,
+  activeTeamLeader: '',
+  activeTeamLeaderId: '',
+  activeTrainer: '',
+  activeTrainerId: '',
+  updatedAt: new Date(0).toISOString(),
+};
+
+function formatLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatDisplayDate(date: Date): string {
+  return date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatDisplayTime(date: Date): string {
+  return date.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
 
 // Default sample SMS items
 export const SAMPLE_PROMPT_SMS = [
@@ -106,6 +169,11 @@ class MfsStorageService {
   private payments: UniversalPayment[] = [];
   private duplicateLogs: DuplicateAttemptLog[] = [];
   private rawSmsLogs: UnknownSmsLog[] = [];
+  private appSettings: AppSettings = { ...DEFAULT_SETTINGS };
+  private teamLeaders: TeamLeader[] = [];
+  private memberAccounts: MemberAccount[] = []; // kept strictly in memory + Firestore
+  private submittedNumbers: SubmittedNumberRecord[] = [];
+  private submittedNumbersSynced: boolean = false;
   private listeners: (() => void)[] = [];
   private isFirebaseConnected: boolean = false;
 
@@ -119,29 +187,26 @@ class MfsStorageService {
       const storedPayments = localStorage.getItem(STORAGE_KEYS.PAYMENTS);
       const storedDuplicates = localStorage.getItem(STORAGE_KEYS.DUPLICATES);
       const storedRawLogs = localStorage.getItem(STORAGE_KEYS.RAW_LOGS);
+      const storedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      const storedLeaders = localStorage.getItem(STORAGE_KEYS.TEAM_LEADERS);
+      const storedSubmissions = localStorage.getItem(STORAGE_KEYS.SUBMITTED_NUMBERS);
 
-      if (storedPayments) {
-        this.payments = JSON.parse(storedPayments) || [];
-      } else {
-        this.payments = [];
-      }
-
-      if (storedDuplicates) {
-        this.duplicateLogs = JSON.parse(storedDuplicates);
-      } else {
-        this.duplicateLogs = [];
-      }
-
-      if (storedRawLogs) {
-        this.rawSmsLogs = JSON.parse(storedRawLogs);
-      } else {
-        this.rawSmsLogs = [];
-      }
+      this.payments = storedPayments ? JSON.parse(storedPayments) || [] : [];
+      this.duplicateLogs = storedDuplicates ? JSON.parse(storedDuplicates) || [] : [];
+      this.rawSmsLogs = storedRawLogs ? JSON.parse(storedRawLogs) || [] : [];
+      this.appSettings = storedSettings
+        ? { ...DEFAULT_SETTINGS, ...JSON.parse(storedSettings) }
+        : { ...DEFAULT_SETTINGS };
+      this.teamLeaders = storedLeaders ? JSON.parse(storedLeaders) || [] : [];
+      this.submittedNumbers = storedSubmissions ? JSON.parse(storedSubmissions) || [] : [];
     } catch (e) {
       console.error('Failed to load local database', e);
       this.payments = [];
       this.duplicateLogs = [];
       this.rawSmsLogs = [];
+      this.appSettings = { ...DEFAULT_SETTINGS };
+      this.teamLeaders = [];
+      this.submittedNumbers = [];
     }
   }
 
@@ -154,10 +219,11 @@ class MfsStorageService {
       subscribeToFirestorePayments(
         (remotePayments) => {
           this.isFirebaseConnected = true;
-          // Remote Firestore is the single source of truth
-          this.payments = (remotePayments || []).sort(
-            (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
-          );
+          this.payments = (remotePayments || []).sort((a, b) => {
+            const ta = a.timestamp || Date.parse(a.receivedAt || '') || 0;
+            const tb = b.timestamp || Date.parse(b.receivedAt || '') || 0;
+            return tb - ta;
+          });
           this.saveToStorage(false);
           this.notifyListeners();
         },
@@ -166,29 +232,95 @@ class MfsStorageService {
         }
       );
 
-      // 2. Listen for raw_sms collection from Android SMS Forwarder
+      // 2. Listen for raw_sms collection from Android SMS Forwarder (bounded for quota safety)
       try {
-        const rawSmsCol = collection(db, 'raw_sms');
-        onSnapshot(rawSmsCol, (snap) => {
-          this.isFirebaseConnected = true;
-          snap.docChanges().forEach((change) => {
-            if (change.type === 'added') {
-              const data = change.doc.data();
-              const rawVal = data.sms || data.body || data.text || data.message;
-              const smsText = typeof rawVal === 'string' ? rawVal : (rawVal?.stringValue || '');
-              const isProcessed = data.processed === true || data.processed?.booleanValue === true;
-              if (smsText && !isProcessed) {
-                // Process this raw SMS from phone
-                this.processIncomingSms(smsText);
-                // Mark doc as processed in Firestore
-                setDoc(change.doc.ref, { processed: true, processedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+        const rawSmsQuery = query(collection(db, 'raw_sms'), limit(100));
+        onSnapshot(
+          rawSmsQuery,
+          (snap) => {
+            this.isFirebaseConnected = true;
+            snap.docChanges().forEach((change) => {
+              if (change.type === 'added') {
+                const data = change.doc.data();
+                const rawVal = data.sms || data.body || data.text || data.message;
+                const smsText =
+                  typeof rawVal === 'string'
+                    ? rawVal
+                    : typeof rawVal?.stringValue === 'string'
+                    ? rawVal.stringValue
+                    : '';
+                const isProcessed =
+                  data.processed === true || data.processed?.booleanValue === true;
+                if (smsText && !isProcessed) {
+                  this.processIncomingSms(smsText);
+                  setDoc(
+                    change.doc.ref,
+                    { processed: true, processedAt: new Date().toISOString() },
+                    { merge: true }
+                  ).catch(() => {});
+                }
               }
-            }
-          });
-        });
+            });
+          },
+          (err) => {
+            console.warn('Raw SMS subscription warning:', err);
+          }
+        );
       } catch (err) {
         console.warn('Raw SMS listener warning:', err);
       }
+
+      // 3. Listen for app_settings (number submission toggle & active team leader)
+      subscribeToAppSettings(
+        (remoteSettings) => {
+          this.isFirebaseConnected = true;
+          this.appSettings = remoteSettings;
+          this.saveToStorage(false);
+          this.notifyListeners();
+        },
+        (err) => {
+          console.warn('Firestore settings subscription warning:', err);
+        }
+      );
+
+      // 4. Listen for saved team leaders
+      subscribeToTeamLeaders(
+        (remoteLeaders) => {
+          this.isFirebaseConnected = true;
+          this.teamLeaders = remoteLeaders || [];
+          this.saveToStorage(false);
+          this.notifyListeners();
+        },
+        (err) => {
+          console.warn('Firestore team leaders subscription warning:', err);
+        }
+      );
+
+      // 5. Listen for submitted numbers
+      subscribeToSubmittedNumbers(
+        (remoteSubmissions) => {
+          this.isFirebaseConnected = true;
+          this.submittedNumbers = remoteSubmissions || [];
+          this.submittedNumbersSynced = true;
+          this.saveToStorage(false);
+          this.notifyListeners();
+        },
+        (err) => {
+          console.warn('Firestore submitted numbers subscription warning:', err);
+        }
+      );
+
+      // 6. Listen for member accounts (Team Leaders & Trainers)
+      subscribeToMemberAccounts(
+        (remoteAccounts) => {
+          this.isFirebaseConnected = true;
+          this.memberAccounts = remoteAccounts || [];
+          this.notifyListeners();
+        },
+        (err) => {
+          console.warn('Firestore member accounts subscription warning:', err);
+        }
+      );
     } catch (e) {
       console.warn('Firebase setup deferred / offline:', e);
     }
@@ -196,9 +328,18 @@ class MfsStorageService {
 
   private saveToStorage(notify = true) {
     try {
+      if (this.duplicateLogs.length > 200) {
+        this.duplicateLogs = this.duplicateLogs.slice(0, 200);
+      }
+      if (this.rawSmsLogs.length > 200) {
+        this.rawSmsLogs = this.rawSmsLogs.slice(0, 200);
+      }
       localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(this.payments));
       localStorage.setItem(STORAGE_KEYS.DUPLICATES, JSON.stringify(this.duplicateLogs));
       localStorage.setItem(STORAGE_KEYS.RAW_LOGS, JSON.stringify(this.rawSmsLogs));
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(this.appSettings));
+      localStorage.setItem(STORAGE_KEYS.TEAM_LEADERS, JSON.stringify(this.teamLeaders));
+      localStorage.setItem(STORAGE_KEYS.SUBMITTED_NUMBERS, JSON.stringify(this.submittedNumbers));
     } catch (e) {
       console.error('Failed to save to local storage', e);
     }
@@ -232,6 +373,26 @@ class MfsStorageService {
 
   public getRawSmsLogs(): UnknownSmsLog[] {
     return [...this.rawSmsLogs];
+  }
+
+  public getAppSettings(): AppSettings {
+    return { ...this.appSettings };
+  }
+
+  public getTeamLeaders(): TeamLeader[] {
+    return [...this.teamLeaders];
+  }
+
+  public getMemberAccounts(): MemberAccount[] {
+    return [...this.memberAccounts];
+  }
+
+  public getSubmittedNumbers(): SubmittedNumberRecord[] {
+    return [...this.submittedNumbers];
+  }
+
+  public hasSyncedSubmittedNumbers(): boolean {
+    return this.submittedNumbersSynced;
   }
 
   /**
@@ -356,6 +517,321 @@ class MfsStorageService {
     clearAllFirestorePayments().catch((err) => {
       console.warn('Failed to clear Firestore:', err);
     });
+  }
+
+  // --- Number Submission & Team Leader Management ---
+
+  public async updateNumberSubmissionEnabled(enabled: boolean): Promise<void> {
+    const nextSettings: AppSettings = {
+      ...this.appSettings,
+      numberSubmissionEnabled: enabled,
+      updatedAt: new Date().toISOString(),
+    };
+    this.appSettings = nextSettings;
+    this.saveToStorage(true);
+    try {
+      await saveAppSettingsToFirestore(nextSettings);
+    } catch (err) {
+      console.warn('Failed to sync submission setting to Firestore:', err);
+    }
+  }
+
+  public async addTeamLeader(name: string): Promise<TeamLeader | null> {
+    const cleaned = name.trim().slice(0, 100);
+    if (!cleaned) return null;
+
+    const leader: TeamLeader = {
+      id: `TL-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleaned,
+      createdAt: new Date().toISOString(),
+      timestamp: Date.now(),
+    };
+
+    this.teamLeaders.unshift(leader);
+    this.saveToStorage(true);
+    try {
+      await saveTeamLeaderToFirestore(leader);
+    } catch (err) {
+      console.warn('Failed to sync team leader to Firestore:', err);
+    }
+    return leader;
+  }
+
+  public async deleteTeamLeader(id: string): Promise<void> {
+    this.teamLeaders = this.teamLeaders.filter((l) => l.id !== id);
+    if (this.appSettings.activeTeamLeaderId === id) {
+      this.appSettings = {
+        ...this.appSettings,
+        activeTeamLeader: '',
+        activeTeamLeaderId: '',
+        updatedAt: new Date().toISOString(),
+      };
+      saveAppSettingsToFirestore(this.appSettings).catch(() => {});
+    }
+    this.saveToStorage(true);
+    try {
+      await deleteTeamLeaderFromFirestore(id);
+    } catch (err) {
+      console.warn('Failed to delete team leader from Firestore:', err);
+    }
+  }
+
+  public async confirmActiveTeamLeader(leader: TeamLeader | null): Promise<void> {
+    const nextSettings: AppSettings = {
+      ...this.appSettings,
+      activeTeamLeader: leader ? leader.name.trim().slice(0, 100) : '',
+      activeTeamLeaderId: leader ? leader.id : '',
+      updatedAt: new Date().toISOString(),
+    };
+    this.appSettings = nextSettings;
+    this.saveToStorage(true);
+    try {
+      await saveAppSettingsToFirestore(nextSettings);
+    } catch (err) {
+      console.warn('Failed to confirm active team leader in Firestore:', err);
+    }
+  }
+
+  // --- Member Accounts (Team Leader & Trainer) ---
+
+  public async createMemberAccount(input: {
+    name: string;
+    phoneNumber: string;
+    role: MemberRole;
+    password: string;
+  }): Promise<{ success: boolean; account?: MemberAccount; error?: string }> {
+    const name = input.name.trim().slice(0, 100);
+    const phoneNumber = normalizeLoginPhone(input.phoneNumber).slice(0, 40);
+    const password = input.password;
+
+    if (!name) return { success: false, error: 'অনুগ্রহ করে নাম লিখুন।' };
+    if (!phoneNumber || phoneNumber.length < 3) {
+      return { success: false, error: 'অনুগ্রহ করে সঠিক নাম্বার লিখুন।' };
+    }
+    if (!password || password.length < 4) {
+      return { success: false, error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' };
+    }
+
+    const exists = this.memberAccounts.some(
+      (acc) => normalizeLoginPhone(acc.phoneNumber) === phoneNumber
+    );
+    if (exists) {
+      return { success: false, error: 'এই নাম্বার দিয়ে আগেই একটি অ্যাকাউন্ট তৈরি করা আছে।' };
+    }
+
+    const salt = generateSalt(16);
+    const passwordHash = await hashPassword(password, salt);
+
+    const account: MemberAccount = {
+      id: `ACC-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      phoneNumber,
+      role: input.role,
+      passwordHash,
+      passwordSalt: salt,
+      createdAt: new Date().toISOString(),
+      timestamp: Date.now(),
+    };
+
+    this.memberAccounts.unshift(account);
+    this.notifyListeners();
+    try {
+      await saveMemberAccountToFirestore(account);
+      return { success: true, account };
+    } catch (err) {
+      this.memberAccounts = this.memberAccounts.filter((a) => a.id !== account.id);
+      this.notifyListeners();
+      console.warn('Failed to save member account to Firestore:', err);
+      return { success: false, error: 'ক্লাউডে অ্যাকাউন্ট সেভ করা যায়নি। আবার চেষ্টা করুন।' };
+    }
+  }
+
+  public async resetMemberAccountPassword(
+    accountId: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string }> {
+    if (!newPassword || newPassword.length < 4) {
+      return { success: false, error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' };
+    }
+    const target = this.memberAccounts.find((a) => a.id === accountId);
+    if (!target) {
+      return { success: false, error: 'অ্যাকাউন্ট পাওয়া যায়নি।' };
+    }
+
+    const salt = generateSalt(16);
+    const passwordHash = await hashPassword(newPassword, salt);
+    const updated: MemberAccount = {
+      ...target,
+      passwordHash,
+      passwordSalt: salt,
+    };
+
+    this.memberAccounts = this.memberAccounts.map((a) => (a.id === accountId ? updated : a));
+    this.notifyListeners();
+    try {
+      await saveMemberAccountToFirestore(updated);
+      return { success: true };
+    } catch (err) {
+      console.warn('Failed to update password in Firestore:', err);
+      return { success: false, error: 'পাসওয়ার্ড আপডেট করা যায়নি।' };
+    }
+  }
+
+  public async deleteMemberAccount(accountId: string): Promise<void> {
+    this.memberAccounts = this.memberAccounts.filter((a) => a.id !== accountId);
+    let settingsChanged = false;
+    const nextSettings: AppSettings = { ...this.appSettings };
+
+    if (nextSettings.activeTeamLeaderId === accountId) {
+      nextSettings.activeTeamLeaderId = '';
+      nextSettings.activeTeamLeader = '';
+      settingsChanged = true;
+    }
+    if (nextSettings.activeTrainerId === accountId) {
+      nextSettings.activeTrainerId = '';
+      nextSettings.activeTrainer = '';
+      settingsChanged = true;
+    }
+
+    if (settingsChanged) {
+      nextSettings.updatedAt = new Date().toISOString();
+      this.appSettings = nextSettings;
+      this.saveToStorage(false);
+      saveAppSettingsToFirestore(nextSettings).catch(() => {});
+    }
+
+    this.notifyListeners();
+    try {
+      await deleteMemberAccountFromFirestore(accountId);
+    } catch (err) {
+      console.warn('Failed to delete member account from Firestore:', err);
+    }
+  }
+
+  public async authenticateMember(
+    phoneNumber: string,
+    password: string
+  ): Promise<{ success: boolean; account?: MemberAccount; error?: string }> {
+    const cleanedPhone = normalizeLoginPhone(phoneNumber);
+    if (!cleanedPhone || !password) {
+      return { success: false, error: 'নাম্বার এবং পাসওয়ার্ড দিন।' };
+    }
+
+    const account = this.memberAccounts.find(
+      (a) => normalizeLoginPhone(a.phoneNumber) === cleanedPhone
+    );
+    if (!account) {
+      return { success: false, error: 'ভুল নাম্বার বা পাসওয়ার্ড!' };
+    }
+
+    const isMatch = await verifyPassword(password, account.passwordSalt, account.passwordHash);
+    if (!isMatch) {
+      return { success: false, error: 'ভুল নাম্বার বা পাসওয়ার্ড!' };
+    }
+
+    return { success: true, account };
+  }
+
+  public async confirmPickingAssignees(
+    leader: MemberAccount | null,
+    trainer: MemberAccount | null
+  ): Promise<void> {
+    const nextSettings: AppSettings = {
+      ...this.appSettings,
+      activeTeamLeaderId: leader ? leader.id : '',
+      activeTeamLeader: leader ? leader.name.trim().slice(0, 100) : '',
+      activeTrainerId: trainer ? trainer.id : '',
+      activeTrainer: trainer ? trainer.name.trim().slice(0, 100) : '',
+      updatedAt: new Date().toISOString(),
+    };
+    this.appSettings = nextSettings;
+    this.saveToStorage(true);
+    try {
+      await saveAppSettingsToFirestore(nextSettings);
+    } catch (err) {
+      console.warn('Failed to confirm picking assignees in Firestore:', err);
+    }
+  }
+
+  public getSubmissionsForPayment(payment: UniversalPayment): SubmittedNumberRecord[] {
+    const txn = (payment.transactionId || '').trim().toLowerCase();
+    const pid = (payment.id || '').trim();
+    const last3 = (payment.last3Digits || '').trim();
+    return this.submittedNumbers
+      .filter((r) => {
+        const rTxn = (r.transactionId || '').trim().toLowerCase();
+        const rPid = (r.paymentId || '').trim();
+        const rLast3 = (r.last3Digits || '').trim();
+        if (txn && rTxn && rTxn === txn) return true;
+        if (pid && rPid && rPid === pid) return true;
+        if (last3 && rLast3 && rLast3 === last3) return true;
+        return false;
+      })
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  }
+
+  public async submitNumberForPayment(
+    payment: UniversalPayment,
+    submittedNumber: string
+  ): Promise<SubmittedNumberRecord | null> {
+    const cleaned = submittedNumber.trim().slice(0, 60);
+    if (!cleaned) return null;
+
+    const leaderId = this.appSettings.activeTeamLeaderId || '';
+    const leaderName = (this.appSettings.activeTeamLeader || '').trim();
+    const trainerId = this.appSettings.activeTrainerId || '';
+    const trainerName = (this.appSettings.activeTrainer || '').trim();
+
+    const now = new Date();
+    const record: SubmittedNumberRecord = {
+      id: `SUB-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      submittedNumber: cleaned,
+      teamLeaderName: leaderName,
+      assignedLeaderId: leaderId,
+      assignedLeaderName: leaderName,
+      assignedTrainerId: trainerId,
+      assignedTrainerName: trainerName,
+      dateKey: formatLocalDateKey(now),
+      displayDate: formatDisplayDate(now),
+      displayTime: formatDisplayTime(now),
+      timestamp: now.getTime(),
+      createdAt: now.toISOString(),
+      paymentId: payment.id || payment.transactionId,
+      transactionId: payment.transactionId,
+      provider: payment.provider,
+      amount: payment.amount,
+      senderPhone: payment.phoneNumber,
+      last3Digits: payment.last3Digits,
+    };
+
+    this.submittedNumbers.unshift(record);
+    this.saveToStorage(true);
+    try {
+      await saveSubmittedNumberToFirestore(record);
+    } catch (err) {
+      console.warn('Failed to sync submitted number to Firestore:', err);
+    }
+    return record;
+  }
+
+  public async deleteSubmittedNumber(id: string): Promise<void> {
+    this.submittedNumbers = this.submittedNumbers.filter((r) => r.id !== id);
+    this.saveToStorage(true);
+    try {
+      await deleteSubmittedNumberFromFirestore(id);
+    } catch (err) {
+      console.warn('Failed to delete submitted number from Firestore:', err);
+    }
+  }
+
+  public async clearAllSubmittedNumbers(): Promise<void> {
+    this.submittedNumbers = [];
+    this.saveToStorage(true);
+    try {
+      await clearAllSubmittedNumbersFromFirestore();
+    } catch (err) {
+      console.warn('Failed to clear submitted numbers in Firestore:', err);
+    }
   }
 }
 

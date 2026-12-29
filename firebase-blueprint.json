@@ -6,17 +6,23 @@
       "description": "MFS transaction payments parsed from SMS",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "transactionId": { "type": "string" },
-        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Upay", "QR Payment"] },
-        "amount": { "type": "number" },
-        "phoneNumber": { "type": "string" },
-        "last3Digits": { "type": "string" },
-        "date": { "type": "string" },
-        "time": { "type": "string" },
-        "rawSms": { "type": "string" },
-        "reference": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "id": { "type": "string", "maxLength": 120 },
+        "transactionId": { "type": "string", "maxLength": 120 },
+        "provider": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "Upay", "QR Payment", "Unknown"] },
+        "paymentType": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number", "minimum": 0 },
+        "phoneNumber": { "type": "string", "maxLength": 40 },
+        "last3Digits": { "type": "string", "maxLength": 10 },
+        "date": { "type": "string", "maxLength": 40 },
+        "time": { "type": "string", "maxLength": 40 },
+        "rawSms": { "type": "string", "maxLength": 2000 },
+        "reference": { "type": ["string", "null"], "maxLength": 200 },
+        "receivedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "timestamp": { "type": "number" },
+        "status": { "type": "string", "maxLength": 30 },
+        "fee": { "type": ["number", "null"] },
+        "balance": { "type": ["number", "null"] }
       },
       "required": ["transactionId", "provider", "amount", "phoneNumber", "last3Digits"]
     },
@@ -25,13 +31,115 @@
       "description": "Raw SMS messages forwarded from mobile device",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "sms": { "type": "string" },
-        "sender": { "type": "string" },
-        "receivedAt": { "type": "string" },
-        "status": { "type": "string" }
+        "id": { "type": "string", "maxLength": 120 },
+        "sms": { "type": "string", "maxLength": 2000 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "rawSms": { "type": "string", "maxLength": 2000 },
+        "sender": { "type": "string", "maxLength": 60 },
+        "receivedAt": { "type": "string", "maxLength": 60 },
+        "parseStatus": { "type": "string", "maxLength": 40 },
+        "detectedHint": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "maxLength": 40 },
+        "processed": { "type": "boolean" },
+        "processedAt": { "type": "string", "maxLength": 60 }
       },
-      "required": ["sms", "receivedAt"]
+      "required": ["receivedAt"]
+    },
+    "member_accounts": {
+      "title": "Member Account",
+      "description": "Team Leader and Team Trainer login accounts created by admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phoneNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "role": { "type": "string", "enum": ["team_leader", "trainer"] },
+        "passwordHash": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "passwordSalt": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "name", "phoneNumber", "role", "passwordHash", "passwordSalt", "timestamp"]
+    },
+    "app_settings": {
+      "title": "App Settings",
+      "description": "Global admin configuration for number submission toggle and active picking leader/trainer",
+      "type": "object",
+      "properties": {
+        "numberSubmissionEnabled": { "type": "boolean" },
+        "activeTeamLeader": { "type": "string", "maxLength": 100 },
+        "activeTeamLeaderId": { "type": "string", "maxLength": 100 },
+        "activeTrainer": { "type": "string", "maxLength": 100 },
+        "activeTrainerId": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "maxLength": 60 }
+      },
+      "required": ["numberSubmissionEnabled", "activeTeamLeader"]
+    },
+    "team_leaders": {
+      "title": "Team Leader",
+      "description": "Legacy saved team leader names",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "name", "timestamp"]
+    },
+    "submitted_numbers": {
+      "title": "Submitted Number",
+      "description": "Numbers uploaded after verifying a received payment, routed to selected leader and trainer picking lists",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "submittedNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "teamLeaderName": { "type": "string", "maxLength": 100 },
+        "assignedLeaderId": { "type": "string", "maxLength": 100 },
+        "assignedLeaderName": { "type": "string", "maxLength": 100 },
+        "assignedTrainerId": { "type": "string", "maxLength": 100 },
+        "assignedTrainerName": { "type": "string", "maxLength": 100 },
+        "dateKey": { "type": "string", "maxLength": 20 },
+        "displayDate": { "type": "string", "maxLength": 40 },
+        "displayTime": { "type": "string", "maxLength": 40 },
+        "timestamp": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "paymentId": { "type": "string", "maxLength": 120 },
+        "transactionId": { "type": "string", "maxLength": 120 },
+        "provider": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "senderPhone": { "type": "string", "maxLength": 40 },
+        "last3Digits": { "type": "string", "maxLength": 10 }
+      },
+      "required": ["id", "submittedNumber", "dateKey", "timestamp", "transactionId"]
+    }
+  },
+  "firestore": {
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/payments" },
+      "description": "Verified MFS and QR payment records"
+    },
+    "/raw_sms/{smsId}": {
+      "schema": { "$ref": "#/entities/raw_sms" },
+      "description": "Incoming raw SMS logs from MacroDroid"
+    },
+    "/member_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/member_accounts" },
+      "description": "Team Leader and Trainer accounts managed by admin"
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/app_settings" },
+      "description": "App configuration document (config)"
+    },
+    "/team_leaders/{leaderId}": {
+      "schema": { "$ref": "#/entities/team_leaders" },
+      "description": "Legacy team leader names"
+    },
+    "/submitted_numbers/{submissionId}": {
+      "schema": { "$ref": "#/entities/submitted_numbers" },
+      "description": "Numbers uploaded after payment verification"
     }
   }
 }

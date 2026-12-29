@@ -74,3 +74,55 @@ export interface ParseResult {
     data?: unknown;
   }[];
 }
+
+export type MemberRole = 'team_leader' | 'trainer';
+
+export interface MemberAccount {
+  id: string;
+  name: string;
+  phoneNumber: string; // normalized login phone number
+  role: MemberRole;
+  passwordHash: string;
+  passwordSalt: string;
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface AppSettings {
+  numberSubmissionEnabled: boolean;
+  activeTeamLeader: string;
+  activeTeamLeaderId: string;
+  activeTrainer: string;
+  activeTrainerId: string;
+  updatedAt: string;
+}
+
+export interface TeamLeader {
+  id: string;
+  name: string;
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface SubmittedNumberRecord {
+  id: string;
+  submittedNumber: string;
+  teamLeaderName: string; // kept for backward compatibility (maps to assignedLeaderName)
+  assignedLeaderId?: string;
+  assignedLeaderName?: string;
+  assignedTrainerId?: string;
+  assignedTrainerName?: string;
+  dateKey: string; // YYYY-MM-DD
+  displayDate: string; // e.g., 20 Dec 2026
+  displayTime: string; // e.g., 08:26 PM
+  timestamp: number;
+  createdAt: string;
+  paymentId: string;
+  transactionId: string;
+  provider: Provider;
+  amount: number;
+  senderPhone: string;
+  last3Digits: string;
+}
+
+

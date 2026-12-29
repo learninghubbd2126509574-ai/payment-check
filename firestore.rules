@@ -2,16 +2,141 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /payments/{paymentId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['transactionId', 'provider', 'amount', 'phoneNumber', 'last3Digits'])
+        && request.resource.data.keys().size() <= 18
+        && request.resource.data.transactionId is string
+        && request.resource.data.transactionId.size() >= 1
+        && request.resource.data.transactionId.size() <= 120
+        && request.resource.data.provider is string
+        && request.resource.data.provider in ['bKash', 'Nagad', 'Rocket', 'Upay', 'QR Payment', 'Unknown']
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.phoneNumber is string
+        && request.resource.data.phoneNumber.size() >= 3
+        && request.resource.data.phoneNumber.size() <= 40
+        && request.resource.data.last3Digits is string
+        && request.resource.data.last3Digits.size() <= 10
+        && (!('id' in request.resource.data) || (request.resource.data.id is string && request.resource.data.id.size() <= 120))
+        && (!('paymentType' in request.resource.data) || (request.resource.data.paymentType is string && request.resource.data.paymentType.size() <= 40))
+        && (!('reference' in request.resource.data) || request.resource.data.reference == null || (request.resource.data.reference is string && request.resource.data.reference.size() <= 200))
+        && (!('date' in request.resource.data) || (request.resource.data.date is string && request.resource.data.date.size() <= 40))
+        && (!('time' in request.resource.data) || (request.resource.data.time is string && request.resource.data.time.size() <= 40))
+        && (!('rawSms' in request.resource.data) || (request.resource.data.rawSms is string && request.resource.data.rawSms.size() <= 2000))
+        && (!('receivedAt' in request.resource.data) || (request.resource.data.receivedAt is string && request.resource.data.receivedAt.size() <= 60))
+        && (!('createdAt' in request.resource.data) || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 60))
+        && (!('timestamp' in request.resource.data) || request.resource.data.timestamp is number)
+        && (!('status' in request.resource.data) || (request.resource.data.status is string && request.resource.data.status.size() <= 30))
+        && (!('fee' in request.resource.data) || request.resource.data.fee == null || request.resource.data.fee is number)
+        && (!('balance' in request.resource.data) || request.resource.data.balance == null || request.resource.data.balance is number);
+      allow delete: if true;
     }
+
     match /raw_sms/{smsId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().size() <= 15
+        && (!('id' in request.resource.data) || (request.resource.data.id is string && request.resource.data.id.size() <= 120))
+        && (!('sms' in request.resource.data) || (request.resource.data.sms is string && request.resource.data.sms.size() <= 2000))
+        && (!('body' in request.resource.data) || (request.resource.data.body is string && request.resource.data.body.size() <= 2000))
+        && (!('text' in request.resource.data) || (request.resource.data.text is string && request.resource.data.text.size() <= 2000))
+        && (!('message' in request.resource.data) || (request.resource.data.message is string && request.resource.data.message.size() <= 2000))
+        && (!('rawSms' in request.resource.data) || (request.resource.data.rawSms is string && request.resource.data.rawSms.size() <= 2000))
+        && (!('sender' in request.resource.data) || (request.resource.data.sender is string && request.resource.data.sender.size() <= 60))
+        && (!('receivedAt' in request.resource.data) || (request.resource.data.receivedAt is string && request.resource.data.receivedAt.size() <= 60))
+        && (!('parseStatus' in request.resource.data) || (request.resource.data.parseStatus is string && request.resource.data.parseStatus.size() <= 40))
+        && (!('detectedHint' in request.resource.data) || (request.resource.data.detectedHint is string && request.resource.data.detectedHint.size() <= 240))
+        && (!('status' in request.resource.data) || (request.resource.data.status is string && request.resource.data.status.size() <= 40))
+        && (!('processed' in request.resource.data) || request.resource.data.processed is bool)
+        && (!('processedAt' in request.resource.data) || (request.resource.data.processedAt is string && request.resource.data.processedAt.size() <= 60));
+      allow delete: if true;
     }
+
     match /duplicates/{duplicateId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().size() <= 10;
+      allow delete: if true;
+    }
+
+    match /member_accounts/{accountId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'name', 'phoneNumber', 'role', 'passwordHash', 'passwordSalt', 'timestamp'])
+        && request.resource.data.keys().size() <= 10
+        && request.resource.data.id is string
+        && request.resource.data.id.size() <= 100
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.phoneNumber is string
+        && request.resource.data.phoneNumber.size() >= 3
+        && request.resource.data.phoneNumber.size() <= 40
+        && request.resource.data.role in ['team_leader', 'trainer']
+        && request.resource.data.passwordHash is string
+        && request.resource.data.passwordHash.size() >= 8
+        && request.resource.data.passwordHash.size() <= 128
+        && request.resource.data.passwordSalt is string
+        && request.resource.data.passwordSalt.size() >= 8
+        && request.resource.data.passwordSalt.size() <= 64
+        && request.resource.data.timestamp is number
+        && (!('createdAt' in request.resource.data) || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 60));
+      allow delete: if true;
+    }
+
+    match /app_settings/{settingId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['numberSubmissionEnabled', 'activeTeamLeader'])
+        && request.resource.data.keys().size() <= 10
+        && request.resource.data.numberSubmissionEnabled is bool
+        && request.resource.data.activeTeamLeader is string
+        && request.resource.data.activeTeamLeader.size() <= 100
+        && (!('activeTeamLeaderId' in request.resource.data) || (request.resource.data.activeTeamLeaderId is string && request.resource.data.activeTeamLeaderId.size() <= 100))
+        && (!('activeTrainer' in request.resource.data) || (request.resource.data.activeTrainer is string && request.resource.data.activeTrainer.size() <= 100))
+        && (!('activeTrainerId' in request.resource.data) || (request.resource.data.activeTrainerId is string && request.resource.data.activeTrainerId.size() <= 100))
+        && (!('updatedAt' in request.resource.data) || (request.resource.data.updatedAt is string && request.resource.data.updatedAt.size() <= 60));
+      allow delete: if false;
+    }
+
+    match /team_leaders/{leaderId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'name', 'timestamp'])
+        && request.resource.data.keys().size() <= 6
+        && request.resource.data.id is string
+        && request.resource.data.id.size() <= 100
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.timestamp is number
+        && (!('createdAt' in request.resource.data) || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 60));
+      allow delete: if true;
+    }
+
+    match /submitted_numbers/{submissionId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'submittedNumber', 'dateKey', 'timestamp', 'transactionId'])
+        && request.resource.data.keys().size() <= 20
+        && request.resource.data.id is string
+        && request.resource.data.id.size() <= 120
+        && request.resource.data.submittedNumber is string
+        && request.resource.data.submittedNumber.size() >= 1
+        && request.resource.data.submittedNumber.size() <= 60
+        && request.resource.data.dateKey is string
+        && request.resource.data.dateKey.size() <= 20
+        && request.resource.data.timestamp is number
+        && request.resource.data.transactionId is string
+        && request.resource.data.transactionId.size() <= 120
+        && (!('teamLeaderName' in request.resource.data) || (request.resource.data.teamLeaderName is string && request.resource.data.teamLeaderName.size() <= 100))
+        && (!('assignedLeaderId' in request.resource.data) || (request.resource.data.assignedLeaderId is string && request.resource.data.assignedLeaderId.size() <= 100))
+        && (!('assignedLeaderName' in request.resource.data) || (request.resource.data.assignedLeaderName is string && request.resource.data.assignedLeaderName.size() <= 100))
+        && (!('assignedTrainerId' in request.resource.data) || (request.resource.data.assignedTrainerId is string && request.resource.data.assignedTrainerId.size() <= 100))
+        && (!('assignedTrainerName' in request.resource.data) || (request.resource.data.assignedTrainerName is string && request.resource.data.assignedTrainerName.size() <= 100))
+        && (!('displayDate' in request.resource.data) || (request.resource.data.displayDate is string && request.resource.data.displayDate.size() <= 40))
+        && (!('displayTime' in request.resource.data) || (request.resource.data.displayTime is string && request.resource.data.displayTime.size() <= 40))
+        && (!('createdAt' in request.resource.data) || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 60))
+        && (!('paymentId' in request.resource.data) || (request.resource.data.paymentId is string && request.resource.data.paymentId.size() <= 120))
+        && (!('provider' in request.resource.data) || (request.resource.data.provider is string && request.resource.data.provider.size() <= 40))
+        && (!('amount' in request.resource.data) || (request.resource.data.amount is number && request.resource.data.amount >= 0))
+        && (!('senderPhone' in request.resource.data) || (request.resource.data.senderPhone is string && request.resource.data.senderPhone.size() <= 40))
+        && (!('last3Digits' in request.resource.data) || (request.resource.data.last3Digits is string && request.resource.data.last3Digits.size() <= 10));
+      allow delete: if true;
     }
   }
 }
-
-
-

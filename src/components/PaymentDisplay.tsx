@@ -1,4 +1,7 @@
-import { UniversalPayment } from '../types';
+import { useState, useEffect, FormEvent } from 'react';
+import { UniversalPayment, SubmittedNumberRecord } from '../types';
+import { mfsStorage } from '../services/storage';
+import { copyToClipboard } from '../utils/clipboard';
 import {
   CheckCircle2,
   XCircle,
@@ -7,8 +10,8 @@ import {
   Check,
   ChevronRight,
   ArrowLeft,
+  Send,
 } from 'lucide-react';
-import { useState } from 'react';
 
 interface PaymentDisplayProps {
   searchedDigits: string;
@@ -16,6 +19,50 @@ interface PaymentDisplayProps {
   selectedPayment: UniversalPayment | null;
   onSelectPayment: (payment: UniversalPayment | null) => void;
   onClearSearch: () => void;
+  numberSubmissionEnabled: boolean;
+  submittedNumbers: SubmittedNumberRecord[];
+}
+
+function toBengaliDigits(value: number | string): string {
+  const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(value).replace(/\d/g, (d) => bn[Number(d)]);
+}
+
+function findMatchingSubmissionsForPayment(
+  payment: UniversalPayment,
+  submittedNumbers: SubmittedNumberRecord[]
+): SubmittedNumberRecord[] {
+  const txn = (payment.transactionId || '').trim().toLowerCase();
+  const pid = (payment.id || '').trim();
+  const last3 = (payment.last3Digits || '').trim();
+  return submittedNumbers
+    .filter((r) => {
+      const rTxn = (r.transactionId || '').trim().toLowerCase();
+      const rPid = (r.paymentId || '').trim();
+      const rLast3 = (r.last3Digits || '').trim();
+      if (txn && rTxn && rTxn === txn) return true;
+      if (pid && rPid && rPid === pid) return true;
+      if (last3 && rLast3 && rLast3 === last3) return true;
+      return false;
+    })
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+}
+
+function findExactPaymentSubmissions(
+  payment: UniversalPayment,
+  submittedNumbers: SubmittedNumberRecord[]
+): SubmittedNumberRecord[] {
+  const txn = (payment.transactionId || '').trim().toLowerCase();
+  const pid = (payment.id || '').trim();
+  return submittedNumbers
+    .filter((r) => {
+      const rTxn = (r.transactionId || '').trim().toLowerCase();
+      const rPid = (r.paymentId || '').trim();
+      if (txn && rTxn && rTxn === txn) return true;
+      if (pid && rPid && rPid === pid) return true;
+      return false;
+    })
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 }
 
 export function PaymentDisplay({
@@ -24,17 +71,38 @@ export function PaymentDisplay({
   selectedPayment,
   onSelectPayment,
   onClearSearch,
+  numberSubmissionEnabled,
+  submittedNumbers,
 }: PaymentDisplayProps) {
   const [copiedTxn, setCopiedTxn] = useState(false);
+  const [submitNumberInput, setSubmitNumberInput] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [justSubmittedRecord, setJustSubmittedRecord] = useState<SubmittedNumberRecord | null>(
+    null
+  );
+
+  const activePayment = results.length === 1 ? results[0] : selectedPayment;
+  const activePaymentKey = activePayment
+    ? `${activePayment.id || ''}-${activePayment.transactionId}`
+    : '';
+
+  useEffect(() => {
+    setSubmitNumberInput('');
+    setSubmitError('');
+    setJustSubmittedRecord(null);
+  }, [activePaymentKey, searchedDigits]);
 
   if (!searchedDigits || searchedDigits.length < 3) {
     return null;
   }
 
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedTxn(true);
-    setTimeout(() => setCopiedTxn(false), 2000);
+  const handleCopy = async (text: string) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedTxn(true);
+      setTimeout(() => setCopiedTxn(false), 2000);
+    }
   };
 
   const getProviderTextColor = (provider: string) => {
@@ -51,6 +119,31 @@ export function PaymentDisplay({
         return 'text-teal-700';
       default:
         return 'text-slate-800';
+    }
+  };
+
+  const handleSubmitNumber = async (e: FormEvent, payment: UniversalPayment) => {
+    e.preventDefault();
+    const trimmed = submitNumberInput.trim();
+    if (!trimmed) {
+      setSubmitError('অনুগ্রহ করে একটি নাম্বার লিখুন।');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError('');
+    try {
+      const saved = await mfsStorage.submitNumberForPayment(payment, trimmed);
+      if (saved) {
+        setJustSubmittedRecord(saved);
+        setSubmitNumberInput('');
+      } else {
+        setSubmitError('সঠিক নাম্বার দিন এবং আবার চেষ্টা করুন।');
+      }
+    } catch {
+      setSubmitError('সাবমিট করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -108,7 +201,15 @@ export function PaymentDisplay({
                 একাধিক পেমেন্ট পাওয়া গেছে
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
-                শেষ ৩ ডিজিট <span className="font-mono tabular-nums font-semibold text-slate-900">{searchedDigits}</span> · মোট <span className="font-mono tabular-nums font-semibold text-slate-900">{results.length}</span>টি রেকর্ড
+                শেষ ৩ ডিজিট{' '}
+                <span className="font-mono tabular-nums font-semibold text-slate-900">
+                  {searchedDigits}
+                </span>{' '}
+                · মোট{' '}
+                <span className="font-mono tabular-nums font-semibold text-slate-900">
+                  {results.length}
+                </span>
+                টি রেকর্ড
               </p>
             </div>
           </div>
@@ -119,33 +220,45 @@ export function PaymentDisplay({
         </div>
 
         <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-          {results.map((item, idx) => (
-            <button
-              key={`${item.id || item.transactionId}-${idx}`}
-              type="button"
-              onClick={() => onSelectPayment(item)}
-              className="w-full min-h-[68px] text-left px-6 py-4 hover:bg-slate-50 transition-colors flex items-center justify-between gap-4 group cursor-pointer"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className={`font-bold ${getProviderTextColor(item.provider)}`}>
-                    {item.provider}
-                  </span>
-                  <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums font-bold text-emerald-700">
-                    ৳{item.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
+          {results.map((item, idx) => {
+            const exactCount = findExactPaymentSubmissions(item, submittedNumbers).length;
+            return (
+              <button
+                key={`${item.id || item.transactionId}-${idx}`}
+                type="button"
+                onClick={() => onSelectPayment(item)}
+                className="w-full min-h-[68px] text-left px-6 py-4 hover:bg-slate-50 transition-colors flex items-center justify-between gap-4 group cursor-pointer"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2 text-sm flex-wrap">
+                    <span className={`font-bold ${getProviderTextColor(item.provider)}`}>
+                      {item.provider}
+                    </span>
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono tabular-nums font-bold text-emerald-700">
+                      ৳{item.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600 font-mono tabular-nums truncate">
+                    {item.phoneNumber} · TrxID: {item.transactionId}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums flex-wrap">
+                    <span>
+                      {item.date} · {item.time}
+                    </span>
+                    {exactCount > 0 && (
+                      <span className="font-sans text-[11px] font-semibold text-amber-700">
+                        · {toBengaliDigits(exactCount)}টি নাম্বার সাবমিট আছে
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-xs text-slate-600 font-mono tabular-nums truncate">
-                  {item.phoneNumber} · TrxID: {item.transactionId}
-                </div>
-                <div className="text-xs text-slate-400 font-mono tabular-nums">
-                  {item.date} · {item.time}
-                </div>
-              </div>
-              <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all shrink-0" />
-            </button>
-          ))}
+                <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </button>
+            );
+          })}
         </div>
 
         <div className="px-6 py-3.5 bg-slate-50/80 border-t border-slate-100 flex justify-end">
@@ -163,6 +276,11 @@ export function PaymentDisplay({
 
   // Case 3: VERIFIED PAYMENT RECEIPT
   const payment = selectedPayment || results[0];
+  const allMatchingSubmissions = findMatchingSubmissionsForPayment(payment, submittedNumbers);
+  const priorSubmissions = justSubmittedRecord
+    ? allMatchingSubmissions.filter((r) => r.id !== justSubmittedRecord.id)
+    : allMatchingSubmissions;
+  const priorCount = priorSubmissions.length;
 
   return (
     <div className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden transition-all duration-150">
@@ -257,6 +375,169 @@ export function PaymentDisplay({
           </div>
         )}
       </div>
+
+      {/* Number Upload Section (Allows multiple submissions with prior-upload warning) */}
+      {(numberSubmissionEnabled || allMatchingSubmissions.length > 0 || justSubmittedRecord) && (
+        <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 space-y-3.5">
+          {/* Warning banner showing previously submitted numbers for this payment / last 3 digits */}
+          {priorCount > 0 && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200/90 px-4 py-3 space-y-2">
+              <div className="flex items-start gap-2.5 text-sm">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-amber-900">
+                    {priorCount === 1
+                      ? 'সতর্কতা: এই ডিজিটে অলরেডি ১টি নাম্বার সাবমিট করা হয়েছে'
+                      : `সতর্কতা: এই ডিজিটে আগে থেকে ${toBengaliDigits(priorCount)}টি নাম্বার সাবমিট রয়েছে`}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-amber-800/90 mt-0.5 leading-relaxed">
+                    শেষ ৩ ডিজিট{' '}
+                    <span className="font-mono font-bold">{payment.last3Digits}</span>{' '}
+                    এর বিপরীতে আগে থেকেই নাম্বার জমা আছে। একই ডিজিট থেকে নতুন পেমেন্ট হয়ে থাকলে নিচে আবার নাম্বার সাবমিট করতে পারবেন।
+                  </p>
+                </div>
+              </div>
+
+              <div className="divide-y divide-amber-200/60 max-h-36 overflow-y-auto pl-6">
+                {priorSubmissions.map((sub) => {
+                  const isSameTxn =
+                    Boolean(sub.transactionId && payment.transactionId) &&
+                    sub.transactionId.toLowerCase() === payment.transactionId.toLowerCase();
+                  return (
+                    <div key={sub.id} className="py-1.5 text-[11px] text-amber-950/90 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-mono tabular-nums font-bold text-slate-900">
+                          {sub.submittedNumber}
+                        </span>
+                        <span className="text-[10px] font-medium text-amber-800">
+                          {isSameTxn ? 'একই TrxID' : `ভিন্ন TrxID: ${sub.transactionId}`}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-amber-900/75 font-mono tabular-nums">
+                        {sub.displayDate}
+                        {sub.displayTime ? ` · ${sub.displayTime}` : ''}
+                        {(sub.assignedLeaderName || sub.teamLeaderName) && (
+                          <span className="font-sans">
+                            {' '}· লিডার: {sub.assignedLeaderName || sub.teamLeaderName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Confirmation right after submitting, with option to submit another */}
+          {justSubmittedRecord ? (
+            <div className="space-y-2.5">
+              <div className="flex items-start gap-2.5 text-sm">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-bold text-emerald-800">
+                    নাম্বার সফলভাবে আপলোড হয়েছে
+                  </p>
+                  <p className="text-xs text-slate-700 mt-1 font-mono tabular-nums">
+                    আপলোডকৃত নাম্বার:{' '}
+                    <strong className="text-slate-900">
+                      {justSubmittedRecord.submittedNumber}
+                    </strong>
+                  </p>
+                  {(justSubmittedRecord.assignedLeaderName ||
+                    justSubmittedRecord.teamLeaderName ||
+                    justSubmittedRecord.assignedTrainerName) && (
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {justSubmittedRecord.assignedLeaderName ||
+                      justSubmittedRecord.teamLeaderName ? (
+                        <span>
+                          টিম লিডার:{' '}
+                          <strong className="text-slate-800">
+                            {justSubmittedRecord.assignedLeaderName ||
+                              justSubmittedRecord.teamLeaderName}
+                          </strong>
+                        </span>
+                      ) : null}
+                      {(justSubmittedRecord.assignedLeaderName ||
+                        justSubmittedRecord.teamLeaderName) &&
+                      justSubmittedRecord.assignedTrainerName ? (
+                        <span className="mx-1.5" aria-hidden="true">
+                          ·
+                        </span>
+                      ) : null}
+                      {justSubmittedRecord.assignedTrainerName ? (
+                        <span>
+                          ট্রেইনার:{' '}
+                          <strong className="text-slate-800">
+                            {justSubmittedRecord.assignedTrainerName}
+                          </strong>
+                        </span>
+                      ) : null}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {numberSubmissionEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setJustSubmittedRecord(null)}
+                  className="min-h-[38px] text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                >
+                  আরেকটি নাম্বার সাবমিট করুন
+                </button>
+              )}
+            </div>
+          ) : (
+            numberSubmissionEnabled && (
+              <form
+                onSubmit={(e) => handleSubmitNumber(e, payment)}
+                className="space-y-2.5"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <label
+                    htmlFor="submit-user-number"
+                    className="text-xs font-bold text-slate-900"
+                  >
+                    নাম্বার দিন (আপলোড করুন)
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    {priorCount > 0 ? 'সতর্কতা সহ সাবমিটযোগ্য' : 'ঐচ্ছিক'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    id="submit-user-number"
+                    type="text"
+                    inputMode="tel"
+                    maxLength={60}
+                    value={submitNumberInput}
+                    onChange={(e) => {
+                      setSubmitNumberInput(e.target.value);
+                      if (submitError) setSubmitError('');
+                    }}
+                    placeholder="নাম্বার লিখুন (যেমন: 017XXXXXXXX)"
+                    className="flex-1 h-11 px-3.5 text-base sm:text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 transition-colors"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || !submitNumberInput.trim()}
+                    className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{isSubmitting ? 'আপলোড হচ্ছে...' : 'আপলোড করুন'}</span>
+                  </button>
+                </div>
+
+                {submitError && (
+                  <p className="text-xs text-red-600 font-medium">{submitError}</p>
+                )}
+              </form>
+            )
+          )}
+        </div>
+      )}
 
       {/* Footer Actions */}
       <div className="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-3">

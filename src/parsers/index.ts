@@ -25,6 +25,7 @@ export function normalizePayment(
   rawSms: string,
   timestamp: string = new Date().toISOString()
 ): UniversalPayment {
+  const parsedTime = Date.parse(timestamp);
   return {
     id: raw.transactionId || `PAY-${Date.now()}`,
     provider: raw.provider,
@@ -38,6 +39,7 @@ export function normalizePayment(
     time: String(raw.time),
     rawSms,
     receivedAt: timestamp,
+    timestamp: Number.isFinite(parsedTime) ? parsedTime : Date.now(),
     status: 'received',
     fee: raw.fee ?? null,
     balance: raw.balance ?? null,
