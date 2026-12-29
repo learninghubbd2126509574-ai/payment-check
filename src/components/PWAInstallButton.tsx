@@ -29,12 +29,12 @@ export function PWAInstallButton() {
         type="button"
         id="install-app-btn"
         onClick={handleClick}
-        aria-label="অ্যাপ ইন্সটল করুন"
+        aria-label="Install app"
         title="ফোন বা কম্পিউটারে অ্যাপ হিসেবে ইন্সটল করুন"
         className="min-h-[38px] px-2.5 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 transition-colors flex items-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
-        <span>ইন্সটল</span>
+        <span>Install</span>
       </button>
 
       {showGuide &&
@@ -107,7 +107,7 @@ export function PWAInstallButton() {
                       </li>
                     </ol>
                     <p className="text-[11px] text-slate-500 leading-relaxed pt-1 border-t border-slate-100">
-                      টিপস: Google Chrome ব্রাউজার দিয়ে সরাসরি ওয়েবসাইটের মূল লিংক ওপেন করলে “ইন্সটল” বাটনে এক ক্লিকেই পপ-আপ চলে আসবে।
+                      টিপস: Google Chrome ব্রাউজার দিয়ে সরাসরি ওয়েবসাইটের মূল লিংক ওপেন করলে “Install” বাটনে এক ক্লিকেই পপ-আপ চলে আসবে।
                     </p>
                   </div>
                 )}
