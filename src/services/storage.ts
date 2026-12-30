@@ -36,7 +36,7 @@ import {
   deleteSubmittedNumberFromFirestore,
   clearAllSubmittedNumbersFromFirestore,
 } from './firebase';
-import { collection, onSnapshot, setDoc, query, limit } from 'firebase/firestore';
+import { collection, onSnapshot, setDoc, query, where, limit } from 'firebase/firestore';
 
 const STORAGE_KEYS = {
   PAYMENTS: 'mfs_parsed_payments',
@@ -176,6 +176,7 @@ class MfsStorageService {
   private submittedNumbersSynced: boolean = false;
   private listeners: (() => void)[] = [];
   private isFirebaseConnected: boolean = false;
+  private processingRawSmsIds: Set<string> = new Set();
 
   constructor() {
     this.loadFromStorage();
@@ -232,33 +233,70 @@ class MfsStorageService {
         }
       );
 
-      // 2. Listen for raw_sms collection from Android SMS Forwarder (bounded for quota safety)
+      // 2. Listen ONLY for unprocessed SMS from Android SMS Forwarder.
+      // Without where('processed', '==', false), limit(100) only reads the first 100 doc IDs
+      // and silently misses new incoming payment SMS once raw_sms exceeds 100 docs.
       try {
-        const rawSmsQuery = query(collection(db, 'raw_sms'), limit(100));
+        const rawSmsQuery = query(
+          collection(db, 'raw_sms'),
+          where('processed', '==', false),
+          limit(100)
+        );
         onSnapshot(
           rawSmsQuery,
           (snap) => {
             this.isFirebaseConnected = true;
             snap.docChanges().forEach((change) => {
-              if (change.type === 'added') {
-                const data = change.doc.data();
-                const rawVal = data.sms || data.body || data.text || data.message;
-                const smsText =
-                  typeof rawVal === 'string'
-                    ? rawVal
-                    : typeof rawVal?.stringValue === 'string'
-                    ? rawVal.stringValue
-                    : '';
-                const isProcessed =
-                  data.processed === true || data.processed?.booleanValue === true;
-                if (smsText && !isProcessed) {
-                  this.processIncomingSms(smsText);
-                  setDoc(
-                    change.doc.ref,
-                    { processed: true, processedAt: new Date().toISOString() },
-                    { merge: true }
-                  ).catch(() => {});
-                }
+              if (change.type !== 'added' && change.type !== 'modified') return;
+
+              const docId = change.doc.id;
+              if (this.processingRawSmsIds.has(docId)) return;
+
+              const data = change.doc.data();
+              const rawVal = data.sms || data.body || data.text || data.message;
+              const smsText =
+                typeof rawVal === 'string'
+                  ? rawVal
+                  : typeof rawVal?.stringValue === 'string'
+                  ? rawVal.stringValue
+                  : '';
+              const isProcessed =
+                data.processed === true || data.processed?.booleanValue === true;
+
+              if (!smsText || isProcessed) return;
+
+              this.processingRawSmsIds.add(docId);
+              const result = this.processIncomingSms(smsText, {
+                skipCloudRawLog: true,
+                skipCloudPaymentWrite: true,
+              });
+
+              const finalizeProcessed = () => {
+                setDoc(
+                  change.doc.ref,
+                  { processed: true, processedAt: new Date().toISOString() },
+                  { merge: true }
+                )
+                  .catch((err) => {
+                    console.warn('Failed to mark raw_sms as processed:', docId, err);
+                  })
+                  .finally(() => {
+                    this.processingRawSmsIds.delete(docId);
+                  });
+              };
+
+              if (result.success && result.payment) {
+                savePaymentToFirestore(result.payment)
+                  .then(() => {
+                    finalizeProcessed();
+                  })
+                  .catch((err) => {
+                    console.error('Failed to persist incoming SMS payment to Firestore:', err);
+                    this.processingRawSmsIds.delete(docId);
+                  });
+              } else {
+                // Unknown/promo SMS or duplicate TrxID: mark processed so it isn't retried forever
+                finalizeProcessed();
               }
             });
           },
@@ -399,7 +437,10 @@ class MfsStorageService {
    * Process incoming SMS through the full pipeline:
    * Parse -> Validate -> Duplicate Check -> Store in LocalStorage & Firestore
    */
-  public processIncomingSms(rawSms: string): ParseResult {
+  public processIncomingSms(
+    rawSms: string,
+    options?: { skipCloudRawLog?: boolean; skipCloudPaymentWrite?: boolean }
+  ): ParseResult {
     const parseResult = parseMfsSms(rawSms);
 
     if (!parseResult.success) {
@@ -407,7 +448,9 @@ class MfsStorageService {
       if (parseResult.rawLog) {
         this.rawSmsLogs.unshift(parseResult.rawLog);
         this.saveToStorage();
-        saveRawSmsToFirestore(parseResult.rawLog).catch(() => {});
+        if (!options?.skipCloudRawLog) {
+          saveRawSmsToFirestore(parseResult.rawLog).catch(() => {});
+        }
       }
       return parseResult;
     }
@@ -445,10 +488,12 @@ class MfsStorageService {
     this.payments.unshift(newPayment);
     this.saveToStorage();
 
-    // Persist directly to Firebase Firestore
-    savePaymentToFirestore(newPayment).catch((err) => {
-      console.warn('Failed to push payment to Firestore (saved in localStorage):', err);
-    });
+    // Persist directly to Firebase Firestore (listener handles its own awaited write)
+    if (!options?.skipCloudPaymentWrite) {
+      savePaymentToFirestore(newPayment).catch((err) => {
+        console.warn('Failed to push payment to Firestore (saved in localStorage):', err);
+      });
+    }
 
     return {
       ...parseResult,
@@ -476,7 +521,7 @@ class MfsStorageService {
     const query = String(last3Digits).trim();
     if (!query) return [];
 
-    let matches = this.payments.filter((p) => p.last3Digits === query);
+    let matches = this.payments.filter((p) => String(p.last3Digits || '').trim() === query);
 
     if (expectedAmount !== undefined && !isNaN(expectedAmount) && expectedAmount > 0) {
       const amountMatches = matches.filter((p) => Math.abs(p.amount - expectedAmount) < 0.01);

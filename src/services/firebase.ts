@@ -9,6 +9,7 @@ import {
   onSnapshot,
   writeBatch,
   query,
+  orderBy,
   limit,
   Firestore,
 } from 'firebase/firestore';
@@ -88,7 +89,7 @@ export function subscribeToFirestorePayments(
   onError?: (err: any) => void
 ) {
   try {
-    const q = query(collection(db, PAYMENTS_COLLECTION), limit(500));
+    const q = query(collection(db, PAYMENTS_COLLECTION), orderBy('timestamp', 'desc'), limit(500));
     return onSnapshot(
       q,
       (snapshot) => {
@@ -192,7 +193,7 @@ export function subscribeToMemberAccounts(
   onError?: (err: any) => void
 ) {
   try {
-    const q = query(collection(db, MEMBER_ACCOUNTS_COLLECTION), limit(300));
+    const q = query(collection(db, MEMBER_ACCOUNTS_COLLECTION), orderBy('timestamp', 'desc'), limit(300));
     return onSnapshot(
       q,
       (snapshot) => {
@@ -317,7 +318,7 @@ export function subscribeToTeamLeaders(
   onError?: (err: any) => void
 ) {
   try {
-    const q = query(collection(db, TEAM_LEADERS_COLLECTION), limit(200));
+    const q = query(collection(db, TEAM_LEADERS_COLLECTION), orderBy('timestamp', 'desc'), limit(200));
     return onSnapshot(
       q,
       (snapshot) => {
@@ -376,7 +377,7 @@ export function subscribeToSubmittedNumbers(
   onError?: (err: any) => void
 ) {
   try {
-    const q = query(collection(db, SUBMITTED_NUMBERS_COLLECTION), limit(500));
+    const q = query(collection(db, SUBMITTED_NUMBERS_COLLECTION), orderBy('timestamp', 'desc'), limit(500));
     return onSnapshot(
       q,
       (snapshot) => {
